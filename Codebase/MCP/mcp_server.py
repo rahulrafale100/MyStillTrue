@@ -2,16 +2,16 @@
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 
-from Codebase.database import development_database
+from Codebase.MCP.inspector_auth import inspector_client
 
 mcp = FastMCP("MyStillTrue")
 
 
 def local_database():
-    # Never make the development account available over HTTP.
+    # Only local STDIO tools may use the session saved in macOS Keychain.
     if get_context().transport != "stdio":
         raise PermissionError("Use the local STDIO connection in Inspector.")
-    return development_database()
+    return inspector_client()
 
 
 @mcp.tool()
@@ -22,9 +22,8 @@ def save_response(question: str, answer: str, model: str,
     if not question.strip() or not answer.strip() or not model.strip():
         raise ValueError("Question, answer and model are required.")
 
-    db, owner = local_database()
-    return db.rpc("save_response_for_owner", {
-        "p_owner": owner,
+    db = local_database()
+    return db.rpc("save_response", {
         "p_question": question,
         "p_answer": answer,
         "p_model": model,
@@ -40,9 +39,9 @@ def search_responses(query: str = "", tag: str = "", page: int = 1) -> dict:
     if page < 1:
         raise ValueError("Pages start at 1.")
 
-    db, owner = local_database()
-    return db.rpc("search_responses_for_owner", {
-        "p_owner": owner, "p_query": query, "p_tag": tag, "p_page": page,
+    db = local_database()
+    return db.rpc("search_responses", {
+        "p_query": query, "p_tag": tag, "p_page": page,
     }).execute().data
 
 

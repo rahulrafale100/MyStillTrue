@@ -4,7 +4,7 @@ import asyncio
 import httpx
 from fastmcp import Client
 
-from .inspector_auth import inspector_session
+from Codebase.MCP.inspector_auth import inspector_session
 
 example = {
     "question": "How do I print hello in Python?",

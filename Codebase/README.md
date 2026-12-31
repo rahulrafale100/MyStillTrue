@@ -1,30 +1,24 @@
 # MyStillTrue · Local MCP Inspector
 
-Inspector starts a local Python process over STDIO. Its two tools share one development
-profile. There is no user login, browser redirect, Keychain access or token to paste.
-Use a development Supabase project with sample data only. Anyone able to run this
-process can use the configured profile.
+Inspector runs the tools locally over STDIO. They use the Google account signed in on this Mac.
+All local clients that run this server under the same macOS account share that saved session.
 
 ## One-time setup
 
-1. In the MyStillTrue folder run `uv sync --inexact` if the packages are not installed.
-2. In Supabase SQL Editor, run the updated [001_responses.sql](sql/001_responses.sql)
-   as a single query. This installs the two server-only functions even if you ran the earlier script.
-3. In Table Editor → profiles, copy a test user's owner_id. If profiles is empty,
-   create a dedicated test user in Authentication → Users → Add user. The database
-   creates its profile automatically. You never need to log in as that user.
-4. In Project Settings → API Keys, get a secret key for the development project.
-   Fill in these values in the MyStillTrue folder's ignored `.env` file.
+1. From the MyStillTrue folder, run `uv sync --inexact` if needed.
+2. For a new database, run [001_responses.sql](sql/001_responses.sql) in Supabase SQL Editor.
+3. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the project root `.env`.
+   The old secret key, development owner ID and manual Inspector token are no longer used.
 
-```dotenv
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_SECRET_KEY=sb_secret_...
-MYSTILLTRUE_DEV_OWNER_ID=your-test-profile-uuid
-```
+## Sign in with Google
 
-The secret key has elevated database access. Keep it out of chat, Inspector, source
-control and browser code. The server reads the owner from this file on each call.
-Keep the publishable key for the separate web app.
+1. In Supabase, open Authentication → Providers → Google. Copy the callback URL shown there.
+2. In Google Cloud, add that URL to the authorized redirect URIs of a Web application OAuth client. Enter its client ID and secret in Supabase and enable Google. See the [Supabase Google setup guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
+3. In Supabase → Authentication → URL Configuration, add `http://127.0.0.1:8765/callback` to Redirect URLs. Leave the Site URL unchanged.
+
+From the MyStillTrue folder, run `uv run python -m Codebase.MCP.inspector_auth`.
+Complete Google sign-in in your browser. Compare the printed user ID with Authentication → Users.
+The helper saves the verified session in macOS Keychain. Both local tools use this session. They refresh it when needed. Signing in again replaces the saved account for this project.
 
 ## Your first save and search
 
@@ -48,21 +42,21 @@ Connect using STDIO. Under Tools, run **save_response** with this sample.
 
 Copy the returned response_id. Run **search_responses** with `{"query":"Python list"}`.
 Look for the same ID and full answer. Restart Inspector and search again without saving.
-You can also check the two rows in responses and response_versions in Supabase.
+In Supabase, check that the owner_id in responses and response_versions matches the user ID printed at sign-in. Earlier rows belonging to a different development user stay with that user.
 Reuse a request key only to retry the exact same save.
 
 ## How it works
 
 - `MCP/mcp_server.py` accepts the tool inputs and calls a database function using `db.rpc`.
-- `database.py` reads the secret key and the fixed development owner ID.
-- `sql/001_responses.sql` saves the question and first answer together. Search returns
+- `database.py` creates the Supabase client with the publishable key. The sign-in helper verifies the saved user session and adds its access token.
+- `sql/001_responses.sql` uses the signed-in user ID and saves the question and first answer together. Search returns
   the owner's latest answers, ten per page, with no text cut off.
 
 ## Optional authenticated HTTP server
 
 This separate path is not needed for Inspector. The previous web server lives in
 `MCP/http_server.py`. It uses the publishable key, checks user tokens and calls
-`library.py`. The HTTP demo uses the GitHub session from `MCP/inspector_auth.py`.
+`library.py`. The HTTP demo uses the Google session from `MCP/inspector_auth.py`.
 
 ## Response history
 

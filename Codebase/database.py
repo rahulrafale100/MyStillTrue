@@ -2,26 +2,12 @@
 
 import os
 from pathlib import Path
-from uuid import UUID
 
 from dotenv import dotenv_values
 from supabase import Client, ClientOptions, create_client
 
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
-
-
-def development_database() -> tuple[Client, str]:
-    """Read the local Inspector settings without exporting secrets to other processes."""
-    settings = dotenv_values(ENV_FILE, interpolate=False)
-    url = settings.get("SUPABASE_URL")
-    secret = settings.get("SUPABASE_SECRET_KEY")
-    owner = settings.get("MYSTILLTRUE_DEV_OWNER_ID")
-    if not url or not secret or not owner:
-        raise ValueError("Set SUPABASE_URL, SUPABASE_SECRET_KEY and MYSTILLTRUE_DEV_OWNER_ID in .env.")
-    if not secret.startswith("sb_secret_"):
-        raise ValueError("Use a Supabase secret key beginning with sb_secret_ in .env.")
-    return create_client(url, secret), str(UUID(owner))
 
 
 def get_supabase(*, auto_refresh: bool = True) -> Client:

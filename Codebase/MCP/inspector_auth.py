@@ -9,7 +9,7 @@ from threading import Lock
 from supabase import Client
 from supabase_auth.errors import AuthApiError
 
-from ..database import get_supabase
+from Codebase.database import get_supabase
 
 LOGIN = "Run uv run python -m Codebase.MCP.inspector_auth from the project folder."
 _refresh_lock = Lock()
@@ -62,7 +62,7 @@ def inspector_client() -> Client:
 CALLBACK = "http://127.0.0.1:8765/callback"
 
 
-class GitHubCallback(BaseHTTPRequestHandler):
+class SignInCallback(BaseHTTPRequestHandler):
     def log_message(self, *args):
         # The URL contains a one-time login code.
         pass
@@ -85,13 +85,13 @@ class GitHubCallback(BaseHTTPRequestHandler):
 
 def sign_in():
     client = get_supabase(auto_refresh=False)
-    with HTTPServer(("127.0.0.1", 8765), GitHubCallback) as server:
+    with HTTPServer(("127.0.0.1", 8765), SignInCallback) as server:
         server.code = None
         login = client.auth.sign_in_with_oauth({
-            "provider": "github",
+            "provider": "google",
             "options": {"redirect_to": CALLBACK},
         })
-        print("Finish GitHub sign-in in your browser within five minutes.")
+        print("Finish Google sign-in in your browser within five minutes.")
         if not webbrowser.open(login.url):
             print("Open this sign-in URL locally:", login.url)
         deadline = time.monotonic() + 300
@@ -103,7 +103,13 @@ def sign_in():
         raise SystemExit(f"Sign-in cancelled or timed out. Check the Supabase redirect URL {CALLBACK}")
     # Use the same client so Supabase can verify the one-time code.
     login = client.auth.exchange_code_for_session({"auth_code": server.code})
+    if not login.session:
+        raise SystemExit("Google sign-in did not return a Supabase session.")
+    verified = client.auth.get_user(login.session.access_token)
+    if not verified or not verified.user:
+        raise SystemExit("Supabase could not verify this account.")
     _save(client, login.session)
+    print("Signed in. Supabase user ID:", verified.user.id)
     print("Inspector session saved in macOS Keychain.")
 
 
