@@ -1,32 +1,68 @@
-# MyStillTrue · Save a response in Supabase
+# MyStillTrue · Local MCP Inspector
 
-The MCP server now uses PostgreSQL. Stopping the server leaves your saved examples in Supabase.
-Previous in-memory examples are not copied. Use a development project and sample text.
+Inspector starts a local Python process over STDIO. Its two tools share one development
+profile. There is no user login, browser redirect, Keychain access or token to paste.
+Use a development Supabase project with sample data only. Anyone able to run this
+process can use the configured profile.
 
-## Set up once
+## One-time setup
 
-1. From the MyStillTrue folder, run `uv sync --inexact`. Keep `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the project’s local `.env`. No admin key is needed.
-2. In Supabase, open **SQL Editor** and run the entire [001_responses.sql](sql/001_responses.sql) file as one query. This includes response history and full-answer search. If the script reports missing model names, fill in the actual names in response_versions and rerun the whole file.
-3. Under **Authentication → Users**, create a confirmed test user with an email and password. Use a dedicated test account. The demo asks for these details in the terminal. Keep your password out of chat and source files.
+1. In the MyStillTrue folder run `uv sync --inexact` if the packages are not installed.
+2. In Supabase SQL Editor, run the updated [001_responses.sql](sql/001_responses.sql)
+   as a single query. This installs the two server-only functions even if you ran the earlier script.
+3. In Table Editor → profiles, copy a test user's owner_id. If profiles is empty,
+   create a dedicated test user in Authentication → Users → Add user. The database
+   creates its profile automatically. You never need to log in as that user.
+4. In Project Settings → API Keys, get a secret key for the development project.
+   Fill in these values in the MyStillTrue folder's ignored `.env` file.
 
-## Try it yourself
+```dotenv
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...
+MYSTILLTRUE_DEV_OWNER_ID=your-test-profile-uuid
+```
 
-From the MyStillTrue folder, open two terminals.
+The secret key has elevated database access. Keep it out of chat, Inspector, source
+control and browser code. The server reads the owner from this file on each call.
+Keep the publishable key for the separate web app.
 
-1. Start the server with `uv run python -m Codebase.MCP.mcp_server`. The public page at http://127.0.0.1:8000/ shows the server name. It hides the response count until sign-in.
-2. Run `uv run python -m Codebase.MCP.demo` in the second terminal. Sign in with your test user. The password stays hidden as you type.
-3. The demo saves a sample, retries it, searches, reads its status and compares the full answer including the code block. Look for “The original code block and spacing match.”
-4. Stop the server with Control+C, start it again and repeat the demo with the same account. Expect the same response ID and one row in each table for this example. A different account should get a different ID for the same example.
+## Your first save and search
 
-The demo sends a temporary sign-in token with every request. A plain browser link or an MCP client without a valid Supabase user token will receive 401. A signed-in request for someone else's response should receive 404. Keep the server local. Chatbot authorization and web sign-in are separate future steps.
+From the MyStillTrue folder run
 
-## How a save works
+```sh
+cd Codebase/MCP
+uv run fastmcp dev inspector mcp_server.py
+```
 
-- **MCP/demo.py** signs in and calls the tool. Use the same request key only for retries of an identical save.
-- **MCP/mcp_server.py** checks sign-in before allowing access to the tools or private links.
-- **database.py** connects to Supabase using the signed-in user's permissions.
-- **library.py** asks PostgreSQL to save, search or read responses.
-- **sql/001_responses.sql** creates profiles, responses and response_versions. The question and tags live in responses. The exact answer, source and model live in response_versions. The current_responses view combines them for reading. Row-level security limits reads to the signed-in owner. The save function writes both rows together and gets the owner from the session.
+Connect using STDIO. Under Tools, run **save_response** with this sample.
+
+```json
+{
+  "question": "What is a Python list?",
+  "answer": "A list is an ordered collection. Example: [1, 2, 3].",
+  "model": "demo-model",
+  "request_key": "list-example-1"
+}
+```
+
+Copy the returned response_id. Run **search_responses** with `{"query":"Python list"}`.
+Look for the same ID and full answer. Restart Inspector and search again without saving.
+You can also check the two rows in responses and response_versions in Supabase.
+Reuse a request key only to retry the exact same save.
+
+## How it works
+
+- `MCP/mcp_server.py` accepts the tool inputs and calls a database function using `db.rpc`.
+- `database.py` reads the secret key and the fixed development owner ID.
+- `sql/001_responses.sql` saves the question and first answer together. Search returns
+  the owner's latest answers, ten per page, with no text cut off.
+
+## Optional authenticated HTTP server
+
+This separate path is not needed for Inspector. The previous web server lives in
+`MCP/http_server.py`. It uses the publishable key, checks user tokens and calls
+`library.py`. The HTTP demo uses the GitHub session from `MCP/inspector_auth.py`.
 
 ## Response history
 

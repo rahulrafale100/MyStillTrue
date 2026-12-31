@@ -1,11 +1,10 @@
 """Run this in a second terminal while mcp_server.py is running."""
 import asyncio
-from getpass import getpass
 
 import httpx
 from fastmcp import Client
 
-from ..database import get_supabase
+from .inspector_auth import inspector_session
 
 example = {
     "question": "How do I print hello in Python?",
@@ -18,11 +17,7 @@ example = {
 
 
 async def main():
-    login = get_supabase().auth.sign_in_with_password({
-        "email": input("Supabase test email: ").strip(),
-        "password": getpass("Test password: "),
-    })
-    token = login.session.access_token
+    _, token = await asyncio.to_thread(inspector_session)
     async with Client("http://127.0.0.1:8000/mcp", auth=token) as client:
         tools = await client.list_tools()
         print("Connected. Tools available:", [tool.name for tool in tools])

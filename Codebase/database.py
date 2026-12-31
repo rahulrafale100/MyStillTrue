@@ -2,21 +2,37 @@
 
 import os
 from pathlib import Path
+from uuid import UUID
 
-from dotenv import load_dotenv
-from supabase import Client, create_client
+from dotenv import dotenv_values
+from supabase import Client, ClientOptions, create_client
 
 
-def get_supabase() -> Client:
-    project_root = Path(__file__).resolve().parent.parent
-    load_dotenv(project_root / ".env")
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
-    url = os.getenv("SUPABASE_URL", "").strip()
-    key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+
+def development_database() -> tuple[Client, str]:
+    """Read the local Inspector settings without exporting secrets to other processes."""
+    settings = dotenv_values(ENV_FILE, interpolate=False)
+    url = settings.get("SUPABASE_URL")
+    secret = settings.get("SUPABASE_SECRET_KEY")
+    owner = settings.get("MYSTILLTRUE_DEV_OWNER_ID")
+    if not url or not secret or not owner:
+        raise ValueError("Set SUPABASE_URL, SUPABASE_SECRET_KEY and MYSTILLTRUE_DEV_OWNER_ID in .env.")
+    if not secret.startswith("sb_secret_"):
+        raise ValueError("Use a Supabase secret key beginning with sb_secret_ in .env.")
+    return create_client(url, secret), str(UUID(owner))
+
+
+def get_supabase(*, auto_refresh: bool = True) -> Client:
+    # Read the file without caching its token in the process environment.
+    settings = dotenv_values(ENV_FILE)
+    url = (os.getenv("SUPABASE_URL") or settings.get("SUPABASE_URL") or "").strip()
+    key = (os.getenv("SUPABASE_PUBLISHABLE_KEY") or settings.get("SUPABASE_PUBLISHABLE_KEY") or "").strip()
     if not url or not key:
         raise ValueError("Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in .env.")
 
-    return create_client(url, key)
+    return create_client(url, key, options=ClientOptions(auto_refresh_token=auto_refresh))
 
 
 def signed_in_client(authorization: str) -> Client:
