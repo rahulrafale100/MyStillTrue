@@ -16,6 +16,11 @@ from Codebase.MCP.inspector_auth import inspector_token
 mcp = FastMCP("MyStillTrue")
 
 
+def has_detail_route():
+    # Only the FastAPI app serves the response detail page.
+    return get_context().transport != "stdio" and hasattr(get_http_request().state, "db")
+
+
 def with_link(item):
     item["link"] = f"http://127.0.0.1:8000/responses/{item['response_id']}"
     return item
@@ -29,8 +34,23 @@ async def tool_database():
             token = await inspector_token(db)
             db.postgrest.auth(token)
             yield db
-    else:
-        yield get_http_request().state.db
+        return
+
+    request = get_http_request()
+    db = getattr(request.state, "db", None)
+    if db is not None:
+        yield db
+        return
+
+    # Gateway loads the MCP object without FastAPI. Keep its OAuth token separate.
+    auth = request.headers.get("X-MyStillTrue-Authorization")
+    if not auth:
+        raise PermissionError(
+            "Missing Supabase sign-in. Send X-MyStillTrue-Authorization: Bearer <user access token>."
+        )
+    async with get_supabase() as db:
+        await authenticate(db, auth)
+        yield db
 
 
 @mcp.tool()
@@ -42,7 +62,7 @@ async def save_response(
     """Save an explicitly requested Q&A verbatim. Ask for the model if unknown. Reuse the key on retry."""
     async with tool_database() as db:
         receipt = await library.save(db, question, answer, tags, source, model, request_key)
-    return receipt if get_context().transport == "stdio" else with_link(receipt)
+    return with_link(receipt) if has_detail_route() else receipt
 
 
 @mcp.tool()
@@ -50,7 +70,7 @@ async def search_responses(query: str = "", tag: str = "", page: int = 1) -> dic
     """Find saved responses by text or exact tag. Return up to ten full current answers per page."""
     async with tool_database() as db:
         matches = await library.search(db, query, tag, page)
-    if get_context().transport != "stdio":
+    if has_detail_route():
         matches["results"] = [with_link(item) for item in matches["results"]]
     return matches
 

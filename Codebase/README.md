@@ -87,6 +87,23 @@ PYTHON
 Paste the clipboard into the Authorization header for your local server only.
 Keep it private and clear the clipboard after use.
 
+## Test the hosted MCP object
+
+Gateway runs `Codebase/MCP/mcp_server.py:mcp` without the FastAPI middleware.
+Configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for that deployment.
+Leave Gateway authentication enabled. For this manual test use a dedicated Supabase
+test user and a trusted client that forwards custom headers over HTTPS.
+
+1. Open the deployed MCP URL in standalone Inspector using Streamable HTTP.
+2. Use the clipboard command above. Paste its value (including Bearer) into a
+   **custom header** named `X-MyStillTrue-Authorization`. Leave Authorization for Gateway.
+3. Reconnect, then call `search_responses` before trying a save.
+
+The header must reach the tool on every request. If it is stripped, the tool
+will report a missing Supabase sign-in. This is a manual test, not automatic
+account linking. Remove the header after testing. Never store a user's token
+as a shared deployment variable or send it in tool arguments.
+
 ## Response history
 
 Every save and edit requires a nonblank model name. The demo uses a synthetic model and a new request key.
