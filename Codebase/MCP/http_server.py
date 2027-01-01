@@ -16,6 +16,11 @@ from Codebase.database import signed_in_client
 mcp = FastMCP("MyStillTrue")
 
 
+def with_link(item):
+    item["link"] = f"http://127.0.0.1:8000/responses/{item['response_id']}"
+    return item
+
+
 def tool_database():
     return get_http_request().state.db
 
@@ -26,13 +31,16 @@ def save_response(question: str, answer: str, model: str,
                   source: str = "Unknown",
                   request_key: str | None = None) -> dict:
     """Save an explicitly requested Q&A verbatim. Ask for the model if unknown. Reuse the key on retry."""
-    return library.save(tool_database(), question, answer, tags, source, model, request_key)
+    receipt = library.save(tool_database(), question, answer, tags, source, model, request_key)
+    return with_link(receipt)
 
 
 @mcp.tool()
 def search_responses(query: str = "", tag: str = "", page: int = 1) -> dict:
     """Find saved responses by text or exact tag. Return up to ten full current answers per page."""
-    return library.search(tool_database(), query, tag, page)
+    matches = library.search(tool_database(), query, tag, page)
+    matches["results"] = [with_link(item) for item in matches["results"]]
+    return matches
 
 
 @mcp.tool()
@@ -100,10 +108,15 @@ def read_response(response_id: str, request: Request):
     response = library.read(request.state.db, response_id, compare=True)
     if response is None:
         raise HTTPException(404, "Response unavailable.")
-    return response
+    return with_link(response)
 
 
 app.mount("/", mcp_app)
 
-if __name__ == "__main__":
+
+def main():
     uvicorn.run(app, host="127.0.0.1", port=8000)
+
+
+if __name__ == "__main__":
+    main()

@@ -2,11 +2,6 @@
 from uuid import UUID
 
 
-def with_link(item):
-    item["link"] = f"http://127.0.0.1:8000/responses/{item['response_id']}"
-    return item
-
-
 def save(db, question, answer, tags, source, model, request_key):
     if not question.strip() or not answer.strip():
         raise ValueError("Both question and answer are required.")
@@ -15,7 +10,7 @@ def save(db, question, answer, tags, source, model, request_key):
         raise ValueError("Model is required.")
 
     # One database call saves the question and answer together.
-    receipt = db.rpc("save_response", {
+    return db.rpc("save_response", {
         "p_question": question,
         "p_answer": answer,
         "p_tags": tags or [],
@@ -23,17 +18,14 @@ def save(db, question, answer, tags, source, model, request_key):
         "p_model": model,
         "p_key": request_key,
     }).execute().data
-    return with_link(receipt)
 
 
 def search(db, query, tag, page):
     if page < 1:
         raise ValueError("Pages start at 1.")
-    matches = db.rpc("search_responses", {
+    return db.rpc("search_responses", {
         "p_query": query, "p_tag": tag, "p_page": page,
     }).execute().data
-    matches["results"] = [with_link(item) for item in matches["results"]]
-    return matches
 
 
 def replace_answer(db, response_id, expected_version, answer, model, source):
@@ -53,7 +45,7 @@ def read(db, response_id, compare=False):
         return None
     view = "response_details" if compare else "current_responses"
     rows = db.table(view).select("*").eq("response_id", response_id).execute().data
-    return with_link(rows[0]) if rows else None
+    return rows[0] if rows else None
 
 
 def count(db):

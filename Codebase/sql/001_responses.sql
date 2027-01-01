@@ -193,28 +193,27 @@ left join public.response_versions prev
 revoke all on public.response_details from public, anon, authenticated;
 grant select on public.response_details to authenticated;
 
--- LOCAL INSPECTOR: existing installations can run from here through COMMIT
--- with BEGIN; added at the top. Only the backend role can supply an owner ID.
-create or replace function public.save_response_for_owner(
-    p_owner uuid,
+-- Both servers use the signed-in user's identity.
+create or replace function public.save_response(
     p_question text, p_answer text, p_tags text[], p_source text, p_model text, p_key text
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
+    account uuid := auth.uid();
     saved public.responses%rowtype;
 begin
-    if p_owner is null then raise exception 'Sign in first'; end if;
+    if account is null then raise exception 'Sign in first'; end if;
     insert into public.responses(owner_id, question, tags, request_key)
-    values (p_owner, p_question, p_tags, nullif(p_key, ''))
+    values (account, p_question, p_tags, nullif(p_key, ''))
     on conflict (owner_id, request_key) do nothing returning * into saved;
 
     if found then
         insert into public.response_versions(owner_id, response_id, version, answer, source, model)
-        values (p_owner, saved.response_id, 1, p_answer, p_source, p_model);
+        values (account, saved.response_id, 1, p_answer, p_source, p_model);
     else
         -- A retry should return the same receipt, even after a server restart.
         select b.* into saved from public.responses b
         join public.response_versions a on a.owner_id = b.owner_id and a.response_id = b.response_id
-        where b.owner_id = p_owner and b.request_key = p_key and a.version = 1
+        where b.owner_id = account and b.request_key = p_key and a.version = 1
           and b.question = p_question and b.tags = p_tags and a.answer = p_answer
           and a.source = p_source and a.model = p_model;
         if not found then raise exception 'Request key already used for different content'; end if;
@@ -223,29 +222,17 @@ begin
 end;
 $$;
 
-revoke all on function public.save_response_for_owner(uuid,text,text,text[],text,text,text)
-    from public, anon, authenticated;
-grant execute on function public.save_response_for_owner(uuid,text,text,text[],text,text,text)
-    to service_role;
-
--- The web app always takes its owner from the signed-in session.
-create or replace function public.save_response(
-    p_question text, p_answer text, p_tags text[], p_source text, p_model text, p_key text
-) returns jsonb language sql security definer set search_path = '' as $$
-    select public.save_response_for_owner(auth.uid(), p_question, p_answer, p_tags, p_source, p_model, p_key);
-$$;
-
 revoke all on function public.save_response(text,text,text[],text,text,text)
     from public, anon, authenticated;
 grant execute on function public.save_response(text,text,text[],text,text,text) to authenticated;
 
-create or replace function public.search_responses_for_owner(p_owner uuid, p_query text, p_tag text, p_page integer)
-returns jsonb language sql stable security definer set search_path = '' as $$
+-- Row-level security on the underlying tables limits results to this user.
+create or replace function public.search_responses(p_query text, p_tag text, p_page integer)
+returns jsonb language sql stable security invoker set search_path = '' as $$
     with matches as (
         select response_id, question, answer, tags, source, model, saved_at, owner_name
-        from public.current_responses c
-        where exists (select 1 from public.responses r
-                      where r.response_id = c.response_id and r.owner_id = p_owner)
+        from public.current_responses
+        where (select auth.uid()) is not null
           and (p_tag = '' or exists (select 1 from unnest(tags) t where lower(t) = lower(p_tag)))
           and strpos(lower(concat_ws(' ', question, answer, source, array_to_string(tags, ' '))),
                      lower(p_query)) > 0
@@ -256,16 +243,6 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     select jsonb_build_object('total', (select count(*) from matches),
         'results', coalesce(jsonb_agg(page_rows order by saved_at desc, response_id), '[]'::jsonb))
     from page_rows;
-$$;
-
-revoke all on function public.search_responses_for_owner(uuid,text,text,integer)
-    from public, anon, authenticated;
-grant execute on function public.search_responses_for_owner(uuid,text,text,integer)
-    to service_role;
-
-create or replace function public.search_responses(p_query text, p_tag text, p_page integer)
-returns jsonb language sql stable security definer set search_path = '' as $$
-    select public.search_responses_for_owner(auth.uid(), p_query, p_tag, p_page);
 $$;
 
 revoke all on function public.search_responses(text,text,integer) from public, anon, authenticated;

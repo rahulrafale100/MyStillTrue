@@ -8,7 +8,6 @@ All local clients that run this server under the same macOS account share that s
 1. From the MyStillTrue folder, run `uv sync --inexact` if needed.
 2. For a new database, run [001_responses.sql](sql/001_responses.sql) in Supabase SQL Editor.
 3. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the project root `.env`.
-   The old secret key, development owner ID and manual Inspector token are no longer used.
 
 ## Sign in with Google
 
@@ -47,16 +46,15 @@ Reuse a request key only to retry the exact same save.
 
 ## How it works
 
-- `MCP/mcp_server.py` accepts the tool inputs and calls a database function using `db.rpc`.
+- `MCP/mcp_server.py` accepts the tool inputs and gets the signed-in session.
+- `library.py` validates the inputs and calls Supabase for both servers.
 - `database.py` creates the Supabase client with the publishable key. The sign-in helper verifies the saved user session and adds its access token.
 - `sql/001_responses.sql` uses the signed-in user ID and saves the question and first answer together. Search returns
   the owner's latest answers, ten per page, with no text cut off.
 
 ## Optional authenticated HTTP server
 
-This separate path is not needed for Inspector. The previous web server lives in
-`MCP/http_server.py`. It uses the publishable key, checks user tokens and calls
-`library.py`. The HTTP demo uses the Google session from `MCP/inspector_auth.py`.
+Run `uv run python -m Codebase.MCP.http_server` from the project folder. In a second terminal, run `uv run python -m Codebase.MCP.demo`. The demo uses the Google session from `MCP/inspector_auth.py`. Only the HTTP server adds browser links to results.
 
 ## Response history
 
