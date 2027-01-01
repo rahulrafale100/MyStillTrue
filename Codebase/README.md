@@ -56,6 +56,37 @@ Reuse a request key only to retry the exact same save. To check status, pass the
 
 Run `uv run python -m Codebase.MCP.mcp_server` from the project folder. In a second terminal, run `uv run python -m Codebase.MCP.demo`. The demo uses the Google session from `MCP/inspector_auth.py`. Only the HTTP server adds browser links to results.
 
+### Try concurrent requests
+
+The demo saves a sample response, retries the same save, then starts search and status
+together using `asyncio.gather`. Both tools can yield while Supabase responds. The demo
+checks the returned IDs and full answer. Look for `Found:`, `Status:` and
+`The original code block and spacing match.` This checks results, not throughput.
+
+The server uses a separate async Supabase client per HTTP request or STDIO tool call.
+The Mac Keychain and browser callback use worker threads because their APIs are blocking.
+Restart the server after changing `.env`. To copy a fresh HTTP authorization header
+for Inspector on macOS, run this from the project folder in a trusted terminal.
+
+```sh
+uv run python - <<'PYTHON'
+import asyncio
+import subprocess
+from Codebase.database import get_supabase
+from Codebase.MCP.inspector_auth import inspector_token
+
+async def copy_header():
+    async with get_supabase() as db:
+        token = await inspector_token(db)
+    subprocess.run(["pbcopy"], input=f"Bearer {token}", text=True, check=True)
+
+asyncio.run(copy_header())
+PYTHON
+```
+
+Paste the clipboard into the Authorization header for your local server only.
+Keep it private and clear the clipboard after use.
+
 ## Response history
 
 Every save and edit requires a nonblank model name. The demo uses a synthetic model and a new request key.

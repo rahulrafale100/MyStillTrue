@@ -4,7 +4,8 @@ import asyncio
 import httpx
 from fastmcp import Client
 
-from Codebase.MCP.inspector_auth import inspector_session
+from Codebase.database import get_supabase
+from Codebase.MCP.inspector_auth import inspector_token
 
 example = {
     "question": "How do I print hello in Python?",
@@ -16,8 +17,23 @@ example = {
 }
 
 
+async def find_example(client, response_id):
+    page_number = 1
+    while True:
+        found = await client.call_tool("search_responses", {
+            "query": "print", "tag": "Python", "page": page_number,
+        })
+        for item in found.data["results"]:
+            if item["response_id"] == response_id:
+                return item
+        if page_number * 10 >= found.data["total"]:
+            raise AssertionError("The saved response was missing from search.")
+        page_number += 1
+
+
 async def main():
-    _, token = await asyncio.to_thread(inspector_session)
+    async with get_supabase() as db:
+        token = await inspector_token(db)
     async with Client("http://127.0.0.1:8000/mcp", auth=token) as client:
         tools = await client.list_tools()
         print("Connected. Tools available:", [tool.name for tool in tools])
@@ -29,20 +45,15 @@ async def main():
         retry = await client.call_tool("save_response", example)
         assert retry.data == receipt
 
-        page_number = 1
-        while True:
-            found = await client.call_tool("search_responses", {
-                "query": "print", "tag": "Python", "page": page_number,
-            })
-            results = found.data["results"]
-            if any(item["response_id"] == receipt["response_id"] for item in results):
-                print("Found:", example["question"])
-                break
-            if page_number * 10 >= found.data["total"]:
-                raise AssertionError("The saved response was missing from search.")
-            page_number += 1
-
-        status = await client.call_tool("get_response_status", {"response_id": receipt["response_id"]})
+        # Both reads depend on the save, but neither has to wait for the other.
+        response_id = receipt["response_id"]
+        item, status = await asyncio.gather(
+            find_example(client, response_id),
+            client.call_tool("get_response_status", {"response_id": response_id}),
+        )
+        assert status.data["response_id"] == item["response_id"]
+        assert item["answer"] == example["answer"]
+        print("Found:", item["question"])
         print("Status:", status.data["status"])
 
         async with httpx.AsyncClient() as browser:

@@ -1,4 +1,5 @@
 """MyStillTrue MCP tools for local Inspector (STDIO) and authenticated HTTP."""
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 import uvicorn
@@ -7,11 +8,10 @@ from fastapi.responses import JSONResponse
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context, get_http_request
 from pydantic import BaseModel, Field
-from starlette.concurrency import run_in_threadpool
 
 from Codebase import library
-from Codebase.database import signed_in_client
-from Codebase.MCP.inspector_auth import inspector_client
+from Codebase.database import authenticate, get_supabase
+from Codebase.MCP.inspector_auth import inspector_token
 
 mcp = FastMCP("MyStillTrue")
 
@@ -21,36 +21,45 @@ def with_link(item):
     return item
 
 
-def tool_database():
+@asynccontextmanager
+async def tool_database():
     # Only local Inspector calls may use the Mac's saved session.
     if get_context().transport == "stdio":
-        return inspector_client()
-    return get_http_request().state.db
+        async with get_supabase() as db:
+            token = await inspector_token(db)
+            db.postgrest.auth(token)
+            yield db
+    else:
+        yield get_http_request().state.db
 
 
 @mcp.tool()
-def save_response(question: str, answer: str, model: str,
-                  tags: list[str] | None = None,
-                  source: str = "Unknown",
-                  request_key: str | None = None) -> dict:
+async def save_response(
+    question: str, answer: str, model: str,
+    tags: list[str] | None = None, source: str = "Unknown",
+    request_key: str | None = None,
+) -> dict:
     """Save an explicitly requested Q&A verbatim. Ask for the model if unknown. Reuse the key on retry."""
-    receipt = library.save(tool_database(), question, answer, tags, source, model, request_key)
+    async with tool_database() as db:
+        receipt = await library.save(db, question, answer, tags, source, model, request_key)
     return receipt if get_context().transport == "stdio" else with_link(receipt)
 
 
 @mcp.tool()
-def search_responses(query: str = "", tag: str = "", page: int = 1) -> dict:
+async def search_responses(query: str = "", tag: str = "", page: int = 1) -> dict:
     """Find saved responses by text or exact tag. Return up to ten full current answers per page."""
-    matches = library.search(tool_database(), query, tag, page)
+    async with tool_database() as db:
+        matches = await library.search(db, query, tag, page)
     if get_context().transport != "stdio":
         matches["results"] = [with_link(item) for item in matches["results"]]
     return matches
 
 
 @mcp.tool()
-def get_response_status(response_id: str) -> dict:
+async def get_response_status(response_id: str) -> dict:
     """Read a response's status without running a check."""
-    response = library.read(tool_database(), response_id)
+    async with tool_database() as db:
+        response = await library.read(db, response_id)
     if response is None:
         raise ValueError("Response unavailable.")
     return {
@@ -72,20 +81,24 @@ app = FastAPI(lifespan=mcp_app.lifespan)
 async def sign_in(request: Request, call_next):
     # Keep the landing page public. All response operations require a user.
     auth = request.headers.get("authorization", "")
-    if request.url.path != "/" or auth:
+    if request.url.path == "/" and not auth:
+        return await call_next(request)
+
+    async with get_supabase() as db:
         try:
-            request.state.db = await run_in_threadpool(signed_in_client, auth)
+            await authenticate(db, auth)
         except PermissionError as error:
             return JSONResponse({"detail": str(error)}, status_code=401,
                                 headers={"WWW-Authenticate": "Bearer"})
-    return await call_next(request)
+        request.state.db = db
+        return await call_next(request)
 
 
 @app.get("/")
-def home(request: Request):
+async def home(request: Request):
     info = {"server": "MyStillTrue", "MCP": "/mcp"}
     if hasattr(request.state, "db"):
-        info["saved"] = library.count(request.state.db)
+        info["saved"] = await library.count(request.state.db)
     return info
 
 
@@ -97,8 +110,8 @@ class AnswerUpdate(BaseModel):
 
 
 @app.put("/api/v1/responses/{response_id}/answer")
-def replace_answer(response_id: UUID, update: AnswerUpdate, request: Request):
-    result = library.replace_answer(request.state.db, str(response_id), **update.model_dump())
+async def replace_answer(response_id: UUID, update: AnswerUpdate, request: Request):
+    result = await library.replace_answer(request.state.db, str(response_id), **update.model_dump())
     if result.get("error") == "unavailable":
         raise HTTPException(404, "Response unavailable.")
     if result.get("error") == "conflict":
@@ -108,8 +121,8 @@ def replace_answer(response_id: UUID, update: AnswerUpdate, request: Request):
 
 @app.get("/api/v1/responses/{response_id}")
 @app.get("/responses/{response_id}")
-def read_response(response_id: str, request: Request):
-    response = library.read(request.state.db, response_id, compare=True)
+async def read_response(response_id: str, request: Request):
+    response = await library.read(request.state.db, response_id, compare=True)
     if response is None:
         raise HTTPException(404, "Response unavailable.")
     return with_link(response)
