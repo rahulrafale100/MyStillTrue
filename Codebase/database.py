@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 from supabase import Client, ClientOptions, create_client
+from supabase_auth.errors import AuthApiError
 
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
@@ -23,7 +24,6 @@ def get_supabase(*, auto_refresh: bool = True) -> Client:
 
 def signed_in_client(authorization: str) -> Client:
     """Use a separate client for each request so users never share a session."""
-    from supabase_auth.errors import AuthApiError
 
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:

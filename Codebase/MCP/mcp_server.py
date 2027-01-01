@@ -27,10 +27,3 @@ def save_response(question: str, answer: str, model: str,
 def search_responses(query: str = "", tag: str = "", page: int = 1) -> dict:
     """Find full current answers by text or tag. Leave filters empty to list them."""
     return library.search(local_database(), query, tag, page)
-
-
-if __name__ == "__main__":
-    # Preserve the original HTTP startup command.
-    from Codebase.MCP.http_server import main
-
-    main()

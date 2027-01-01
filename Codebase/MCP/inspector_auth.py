@@ -3,9 +3,10 @@ import json
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlsplit
 from threading import Lock
+from urllib.parse import parse_qs, urlsplit
 
+from keyring.backends.macOS import Keyring
 from supabase import Client
 from supabase_auth.errors import AuthApiError
 
@@ -13,12 +14,6 @@ from Codebase.database import get_supabase
 
 LOGIN = "Run uv run python -m Codebase.MCP.inspector_auth from the project folder."
 _refresh_lock = Lock()
-
-
-def _keychain():
-    # Load the Mac-specific backend only for local Inspector connections.
-    from keyring.backends.macOS import Keyring
-    return Keyring()
 
 
 def _save(client, session):
@@ -29,14 +24,14 @@ def _save(client, session):
         "refresh_token": session.refresh_token,
         "expires_at": session.expires_at,
     }
-    _keychain().set_password("MyStillTrue Inspector", str(client.supabase_url), json.dumps(tokens))
+    Keyring().set_password("MyStillTrue Inspector", str(client.supabase_url), json.dumps(tokens))
 
 
 def inspector_session() -> tuple[Client, str]:
     """Refresh on demand and save the new token pair before the next tool call."""
     client = get_supabase(auto_refresh=False)
     with _refresh_lock:
-        saved = _keychain().get_password("MyStillTrue Inspector", str(client.supabase_url))
+        saved = Keyring().get_password("MyStillTrue Inspector", str(client.supabase_url))
         if not saved:
             raise PermissionError(LOGIN)
         tokens = json.loads(saved)
