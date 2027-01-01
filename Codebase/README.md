@@ -17,7 +17,7 @@ All local clients that run this server under the same macOS account share that s
 
 From the MyStillTrue folder, run `uv run python -m Codebase.MCP.inspector_auth`.
 Complete Google sign-in in your browser. Compare the printed user ID with Authentication → Users.
-The helper saves the verified session in macOS Keychain. Both local tools use this session. They refresh it when needed. Signing in again replaces the saved account for this project.
+The helper saves the verified session in macOS Keychain. All local tools use this session. They refresh it when needed. Signing in again replaces the saved account for this project.
 
 ## Your first save and search
 
@@ -42,7 +42,7 @@ Connect using STDIO. Under Tools, run **save_response** with this sample.
 Copy the returned response_id. Run **search_responses** with `{"query":"Python list"}`.
 Look for the same ID and full answer. Restart Inspector and search again without saving.
 In Supabase, check that the owner_id in responses and response_versions matches the user ID printed at sign-in. Earlier rows belonging to a different development user stay with that user.
-Reuse a request key only to retry the exact same save.
+Reuse a request key only to retry the exact same save. To check status, pass the saved response_id to **get_response_status**.
 
 ## How it works
 
@@ -52,9 +52,9 @@ Reuse a request key only to retry the exact same save.
 - `sql/001_responses.sql` uses the signed-in user ID and saves the question and first answer together. Search returns
   the owner's latest answers, ten per page, with no text cut off.
 
-## Optional authenticated HTTP server
+## Run the same server over HTTP
 
-Run `uv run python -m Codebase.MCP.http_server` from the project folder. In a second terminal, run `uv run python -m Codebase.MCP.demo`. The demo uses the Google session from `MCP/inspector_auth.py`. Only the HTTP server adds browser links to results.
+Run `uv run python -m Codebase.MCP.mcp_server` from the project folder. In a second terminal, run `uv run python -m Codebase.MCP.demo`. The demo uses the Google session from `MCP/inspector_auth.py`. Only the HTTP server adds browser links to results.
 
 ## Response history
 
