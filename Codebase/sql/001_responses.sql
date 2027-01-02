@@ -141,9 +141,13 @@ create table if not exists public.profiles (
     owner_name text
 );
 
+-- Also upgrade existing profiles. Supabase Auth manages the email address.
+alter table public.profiles add column if not exists email text;
+
 alter table public.profiles enable row level security;
 revoke all on public.profiles from public, anon, authenticated;
-grant select, update (owner_name) on public.profiles to authenticated;
+-- Keep email out of chatbot profile queries and response views.
+grant select (owner_id, owner_name), update (owner_name) on public.profiles to authenticated;
 drop policy if exists read_own_profile on public.profiles;
 create policy read_own_profile on public.profiles for select
     to authenticated using (
@@ -160,25 +164,28 @@ create policy edit_own_name on public.profiles for update
 create or replace function public.mystilltrue_create_profile()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-    insert into public.profiles (owner_id, owner_name)
+    insert into public.profiles (owner_id, owner_name, email)
     values (new.id, coalesce(nullif(btrim(new.raw_user_meta_data ->> 'full_name', E' \t\n\r'), ''),
-                             nullif(btrim(new.raw_user_meta_data ->> 'name', E' \t\n\r'), '')))
-    on conflict (owner_id) do nothing;
+                             nullif(btrim(new.raw_user_meta_data ->> 'name', E' \t\n\r'), '')),
+            new.email)
+    on conflict (owner_id) do update set email = excluded.email
+    where profiles.email is distinct from excluded.email;
     return new;
 end;
 $$;
 revoke all on function public.mystilltrue_create_profile() from public, anon, authenticated;
 
 create or replace trigger mystilltrue_profile_after_signup
-    after insert on auth.users
+    after insert or update of email on auth.users
     for each row execute function public.mystilltrue_create_profile();
 
--- Include users who signed up before the trigger existed.
-insert into public.profiles (owner_id, owner_name)
+-- Fill in existing emails without overwriting custom display names.
+insert into public.profiles (owner_id, owner_name, email)
 select id, coalesce(nullif(btrim(raw_user_meta_data ->> 'full_name', E' \t\n\r'), ''),
-                    nullif(btrim(raw_user_meta_data ->> 'name', E' \t\n\r'), ''))
+                    nullif(btrim(raw_user_meta_data ->> 'name', E' \t\n\r'), '')), email
 from auth.users
-on conflict (owner_id) do nothing;
+on conflict (owner_id) do update set email = excluded.email
+where profiles.email is distinct from excluded.email;
 
 -- Response versions already reference their response using both owner_id and response_id.
 do $$
