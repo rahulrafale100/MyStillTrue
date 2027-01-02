@@ -10,10 +10,13 @@ from supabase import AsyncClient, AsyncClientOptions, acreate_client
 from supabase_auth.errors import AuthApiError
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
 def setting(name: str) -> str:
     if name in os.environ:
         return os.environ[name].strip()
-    settings = dotenv_values(Path(__file__).resolve().parent.parent / ".env")
+    settings = dotenv_values(PROJECT_ROOT / ".env")
     return (settings.get(name) or "").strip()
 
 

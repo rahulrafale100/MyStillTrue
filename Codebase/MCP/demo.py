@@ -4,8 +4,8 @@ import asyncio
 import httpx
 from fastmcp import Client
 
-from Codebase.database import get_supabase
 from Codebase.MCP.inspector_auth import inspector_token
+from Codebase.Shared.database import get_supabase
 
 example = {
     "question": "How do I print hello in Python?",

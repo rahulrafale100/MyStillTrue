@@ -9,10 +9,10 @@ from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_access_token, get_context, get_http_request
 from pydantic import BaseModel, Field
 
-from Codebase import library
-from Codebase.database import authenticate, get_supabase
 from Codebase.MCP.inspector_auth import inspector_token
 from Codebase.MCP.oauth import consent_page, oauth_provider
+from Codebase.Shared import library
+from Codebase.Shared.database import authenticate, get_supabase
 
 oauth = oauth_provider()
 mcp = FastMCP("MyStillTrue", auth=oauth)

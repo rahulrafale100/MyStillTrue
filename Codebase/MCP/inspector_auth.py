@@ -10,7 +10,7 @@ from keyring.backends.macOS import Keyring
 from supabase import AsyncClient
 from supabase_auth.errors import AuthApiError
 
-from Codebase.database import get_supabase
+from Codebase.Shared.database import get_supabase
 
 LOGIN = "Run uv run python -m Codebase.MCP.inspector_auth from the project folder."
 _refresh_lock = asyncio.Lock()

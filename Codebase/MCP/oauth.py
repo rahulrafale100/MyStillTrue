@@ -8,7 +8,7 @@ from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.server.auth.providers.supabase import SupabaseProvider
 from starlette.responses import HTMLResponse
 
-from Codebase.database import SUPABASE_KEY, SUPABASE_URL, setting
+from Codebase.Shared.database import SUPABASE_KEY, SUPABASE_URL, setting
 
 ORIGIN = setting("MCP_PUBLIC_ORIGIN").rstrip("/")
 CONSENT_PAGE = Path(__file__).with_name("consent.html").read_text(encoding="utf-8")

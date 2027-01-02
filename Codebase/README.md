@@ -52,8 +52,9 @@ Reuse a request key only to retry the exact same save. To check status, pass the
 ## How it works
 
 - `MCP/mcp_server.py` accepts the tool inputs and gets the signed-in session.
-- `library.py` validates the inputs and calls Supabase for both servers.
-- `database.py` creates the Supabase client with the publishable key. The sign-in helper verifies the saved user session and adds its access token.
+- `Shared/library.py` validates inputs and calls Supabase for MCP tools and browser routes.
+- `Shared/database.py` creates the Supabase client with the publishable key. The sign-in helper verifies the saved user session and adds its access token.
+- `Frontend/`, `Backend/` and `Worker/` are reserved for the dashboard, API and background checks.
 - `sql/001_responses.sql` uses the signed-in user ID and saves the question and first answer together. Search returns
   the owner's latest answers, ten per page, with no text cut off.
 
@@ -77,8 +78,8 @@ for Inspector on macOS, run this from the project folder in a trusted terminal.
 uv run python - <<'PYTHON'
 import asyncio
 import subprocess
-from Codebase.database import get_supabase
 from Codebase.MCP.inspector_auth import inspector_token
+from Codebase.Shared.database import get_supabase
 
 async def copy_header():
     async with get_supabase() as db:
