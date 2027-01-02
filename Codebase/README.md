@@ -1,4 +1,9 @@
-# MyStillTrue · Local MCP Inspector
+# MyStillTrue
+
+For chatbots, go to [Connect apps with OAuth](#connect-apps-with-oauth).
+Leave `MCP_PUBLIC_ORIGIN` unset for the local HTTP demo.
+
+## Local MCP Inspector
 
 Inspector runs the tools locally over STDIO. They use the Google account signed in on this Mac.
 All local clients that run this server under the same macOS account share that saved session.
@@ -87,7 +92,114 @@ PYTHON
 Paste the clipboard into the Authorization header for your local server only.
 Keep it private and clear the clipboard after use.
 
-## Test the hosted MCP object
+## Connect apps with OAuth
+
+Use one public MCP URL for Claude, ChatGPT, Gemini and other compatible clients.
+Dynamic Client Registration (DCR) lets apps register themselves with Supabase.
+Each app still needs your approval. Sign in with the same Google account to share
+your library. Apps handle token renewal when supported.
+
+Use a separate deployment for your first attempt. Replace `https://YOUR-HOST`
+with its HTTPS origin (lowercase hostname, no path or trailing slash). Use a
+Supabase project dedicated to MyStillTrue. Enabling DCR lets anyone register
+an app, and other tables in a shared project may allow access to OAuth users.
+
+### 1. Prepare Supabase
+
+1. Check that the active Supabase JWT signing key uses ES256 or RS256. A legacy
+   shared signing secret won't work here. Keep your existing Google provider settings.
+2. In Authentication → URL Configuration, record the old Site URL first. Set Site URL
+   to `https://YOUR-HOST` and add `https://YOUR-HOST/oauth/consent` to Redirect URLs.
+   Keep the local Inspector callback. Site URL affects the whole project, so use a
+   development project if another app depends on that address.
+3. Under Authentication → OAuth Server, enable the server and set Authorization Path
+   to `/oauth/consent`. Keep DCR off until you finish the access rules and routing
+   checks below. No individual chatbot IDs or secrets are needed for DCR.
+   [Supabase MCP guide](https://supabase.com/docs/guides/auth/oauth-server/mcp-authentication)
+
+### 2. Limit access to approved apps
+
+Run the updated [001_responses.sql](sql/001_responses.sql) in Supabase SQL Editor,
+even on an existing installation. Then run this once with your real MCP URL.
+Repeat only if you move the server.
+
+```sql
+insert into mystilltrue_private.mcp_server (resource_url)
+values ('https://YOUR-HOST/mcp')
+on conflict (singleton) do update set resource_url = excluded.resource_url;
+```
+
+In Authentication → Hooks enable the **Custom Access Token** hook using the Postgres
+function `public.mystilltrue_access_token`. If another hook is active, merge the logic
+before switching. The hook runs on sign-in and refresh. It marks tokens for this
+MCP URL only for approved user and app pairs. Apps can read the owner's current
+responses and display name and save new answers. They cannot replace answers or edit
+profiles. [Supabase OAuth security](https://supabase.com/docs/guides/auth/oauth-server/token-security)
+
+### 3. Deploy and check routing
+
+Keep `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (starts with `sb_publishable_`).
+Add these settings to the new deployment. Remove `CLAUDE_OAUTH_CLIENT_ID` if set.
+
+```dotenv
+MCP_PUBLIC_ORIGIN=https://YOUR-HOST
+SUPABASE_JWT_ALGORITHM=ES256
+```
+
+Use RS256 if that is your project's algorithm. Leaving the origin unset selects
+the original Inspector mode.
+
+FastMCP Cloud can use `Codebase/MCP/mcp_server.py:mcp` only if it exposes the
+custom routes and lets the app handle OAuth and the Authorization header.
+Keep the existing Gateway-protected deployment intact. If Gateway handles sign-in
+itself or hides these routes, use an HTTPS host that runs the whole app from the
+repository root with a host-provided PORT.
+
+```sh
+uv run uvicorn Codebase.MCP.mcp_server:app --host 0.0.0.0 --port "$PORT" --no-access-log
+```
+
+Keep authorization codes out of proxy logs. If the hostname changes, update the
+Supabase URLs, SQL mapping and deployment settings before connecting.
+
+Check these in a private browser window before entering credentials.
+
+- `https://YOUR-HOST/oauth/consent` should ask you to start from your chatbot.
+- `https://YOUR-HOST/.well-known/oauth-protected-resource/mcp` should show
+  `https://YOUR-HOST/mcp` and your Supabase URL ending in `/auth/v1` as the authorization server.
+- Run `curl -i https://YOUR-HOST/mcp` without credentials. Expect HTTP 401 and a
+  WWW-Authenticate header pointing to the protected resource metadata. Stop if
+  you get a Gateway login, a different issuer, a missing page or unrestricted access.
+
+### 4. Enable registration and try two chatbots
+
+1. In Supabase → Authentication → OAuth Server, enable **Dynamic Client Registration**.
+   Open `https://YOUR-HOST/.well-known/oauth-authorization-server`. Check that
+   `registration_endpoint` points to your Supabase project. If missing, recheck DCR
+   and hosting before connecting.
+2. Add `https://YOUR-HOST/mcp` in a supported app. Choose OAuth and automatic
+   registration (DCR) where offered. Leave manual client credentials blank.
+   - [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) → Settings → Connectors → Add custom connector
+   - [ChatGPT](https://developers.openai.com/api/docs/guides/custom-mcp-server) → Plugins → Add custom MCP server
+   - [Gemini](https://support.google.com/gemini/answer/17209137) → Connected Apps → Custom apps
+
+   Availability depends on your account. For a client without DCR, register its
+   exact callback in Supabase OAuth Apps and configure its credentials in that client.
+   The consent page accepts HTTPS callbacks and local loopback HTTP callbacks.
+3. Sign in with Google. Check the callback address before approving. App names
+   are self-reported. Try Deny first and confirm the new connection fails.
+   Reconnect and choose Allow access.
+4. Ask the first app to save a sample with a unique question and model name.
+   Connect the second app using the same Google account and search for that question.
+   Compare the full answer and response ID. Another account should never see it.
+5. Repeat after the access token expires to check renewal. If sign-in loops, check
+   the hook, signing algorithm and exact MCP URL. If migrating an already approved
+   app, revoke its previous Supabase OAuth grant and reconnect for fresh consent.
+
+Disconnect an app when done and revoke its Supabase OAuth grant to stop renewal.
+Existing access tokens may remain valid until expiry. Review registered apps regularly.
+
+## Test the hosted MCP object without app OAuth
 
 Gateway runs `Codebase/MCP/mcp_server.py:mcp` without the FastAPI middleware.
 Configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for that deployment.

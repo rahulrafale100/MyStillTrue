@@ -6,14 +6,18 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastmcp import FastMCP
-from fastmcp.server.dependencies import get_context, get_http_request
+from fastmcp.server.dependencies import get_access_token, get_context, get_http_request
 from pydantic import BaseModel, Field
 
 from Codebase import library
 from Codebase.database import authenticate, get_supabase
 from Codebase.MCP.inspector_auth import inspector_token
+from Codebase.MCP.oauth import consent_page, oauth_provider
 
-mcp = FastMCP("MyStillTrue")
+oauth = oauth_provider()
+mcp = FastMCP("MyStillTrue", auth=oauth)
+if oauth:
+    mcp.custom_route("/oauth/consent", methods=["GET"])(consent_page)
 
 
 def has_detail_route():
@@ -33,6 +37,16 @@ async def tool_database():
         async with get_supabase() as db:
             token = await inspector_token(db)
             db.postgrest.auth(token)
+            yield db
+        return
+
+    if oauth:
+        # Only use a verified Supabase access token issued for this MCP server.
+        access = get_access_token()
+        if not access or not await oauth.verify_token(access.token):
+            raise PermissionError("Reconnect your app through MyStillTrue OAuth.")
+        async with get_supabase() as db:
+            db.postgrest.auth(access.token)
             yield db
         return
 
@@ -99,6 +113,11 @@ app = FastAPI(lifespan=mcp_app.lifespan)
 
 @app.middleware("http")
 async def sign_in(request: Request, call_next):
+    # FastMCP must be allowed to issue its own OAuth challenge and serve discovery.
+    if oauth and (request.url.path in {"/mcp", "/mcp/", "/oauth/consent"}
+                  or request.url.path.startswith("/.well-known/")):
+        return await call_next(request)
+
     # Keep the landing page public. All response operations require a user.
     auth = request.headers.get("authorization", "")
     if request.url.path == "/" and not auth:

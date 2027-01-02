@@ -44,14 +44,92 @@ begin
 end;
 $$;
 
+-- One MCP URL for every app. Registration alone grants no library access.
+create schema if not exists mystilltrue_private;
+create table if not exists mystilltrue_private.mcp_server (
+    singleton boolean primary key default true check (singleton),
+    resource_url text not null check (resource_url ~ '^https://[a-zA-Z0-9.-]+/mcp$')
+);
+create table if not exists mystilltrue_private.mcp_approvals (
+    owner_id uuid references auth.users(id) on delete cascade,
+    client_id uuid,
+    primary key (owner_id, client_id)
+);
+revoke all on mystilltrue_private.mcp_server, mystilltrue_private.mcp_approvals
+    from public, anon, authenticated;
+grant usage on schema mystilltrue_private to supabase_auth_admin;
+grant select on mystilltrue_private.mcp_server, mystilltrue_private.mcp_approvals
+    to supabase_auth_admin;
+
+-- Only the signed-in user on the consent page can approve an app.
+-- Supabase separately requires an approved OAuth request before issuing tokens.
+create or replace function public.approve_mcp_client(p_client_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+    if auth.uid() is null or auth.jwt() ->> 'client_id' is not null
+       or auth.jwt() ->> 'is_anonymous' = 'true' then
+        raise exception 'Sign in directly to approve an app' using errcode = '42501';
+    end if;
+    insert into mystilltrue_private.mcp_approvals (owner_id, client_id)
+    values (auth.uid(), p_client_id) on conflict do nothing;
+end;
+$$;
+revoke all on function public.approve_mcp_client(uuid) from public, anon;
+grant execute on function public.approve_mcp_client(uuid) to authenticated;
+
+-- Supabase Auth hook. Ordinary Google sign-ins keep their original audience.
+create or replace function public.mystilltrue_access_token(event jsonb)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare
+    claims jsonb := (event -> 'claims') - 'mystilltrue_mcp';
+    oauth_client text := coalesce(event -> 'claims' ->> 'client_id', event ->> 'client_id');
+    resource text;
+begin
+    if oauth_client is not null then
+        claims := claims || jsonb_build_object('client_id', oauth_client);
+        select resource_url into resource from mystilltrue_private.mcp_server
+        where exists (
+            select 1 from mystilltrue_private.mcp_approvals
+            where owner_id = (claims ->> 'sub')::uuid and client_id = oauth_client::uuid
+        );
+        if resource is not null then
+            claims := claims || jsonb_build_object('aud', resource, 'mystilltrue_mcp', true);
+        end if;
+    end if;
+    return jsonb_build_object('claims', claims);
+end;
+$$;
+revoke all on function public.mystilltrue_access_token(jsonb) from public, anon, authenticated;
+grant usage on schema public to supabase_auth_admin;
+grant execute on function public.mystilltrue_access_token(jsonb) to supabase_auth_admin;
+
+-- Only direct sessions and tokens issued for MyStillTrue may read or save.
+create or replace function public.mystilltrue_can_access()
+returns boolean language sql stable security invoker set search_path = '' as $$
+    select auth.jwt() ->> 'client_id' is null
+        or coalesce(auth.jwt() ->> 'mystilltrue_mcp' = 'true', false);
+$$;
+revoke all on function public.mystilltrue_can_access() from public, anon;
+grant execute on function public.mystilltrue_can_access() to authenticated;
+
 alter table public.responses enable row level security;
 alter table public.response_versions enable row level security;
 drop policy if exists read_own_responses on public.responses;
 create policy read_own_responses on public.responses for select
-    to authenticated using (owner_id = (select auth.uid()));
+    to authenticated using (
+        owner_id = (select auth.uid()) and (select public.mystilltrue_can_access())
+    );
 drop policy if exists read_own_response_versions on public.response_versions;
 create policy read_own_response_versions on public.response_versions for select
-    to authenticated using (owner_id = (select auth.uid()));
+    to authenticated using (
+        owner_id = (select auth.uid()) and (select public.mystilltrue_can_access())
+        and ((select auth.jwt() ->> 'client_id') is null or exists (
+            select 1 from public.responses r
+            where r.response_id = response_versions.response_id
+              and r.owner_id = response_versions.owner_id
+              and r.current_version = response_versions.version
+        ))
+    );
 
 revoke all on public.responses, public.response_versions from public, anon, authenticated;
 grant select on public.responses, public.response_versions to authenticated;
@@ -68,10 +146,14 @@ revoke all on public.profiles from public, anon, authenticated;
 grant select, update (owner_name) on public.profiles to authenticated;
 drop policy if exists read_own_profile on public.profiles;
 create policy read_own_profile on public.profiles for select
-    to authenticated using (owner_id = (select auth.uid()));
+    to authenticated using (
+        owner_id = (select auth.uid()) and (select public.mystilltrue_can_access())
+    );
 drop policy if exists edit_own_name on public.profiles;
 create policy edit_own_name on public.profiles for update
-    to authenticated using (owner_id = (select auth.uid()))
+    to authenticated using (
+        owner_id = (select auth.uid()) and (select auth.jwt() ->> 'client_id') is null
+    )
     with check (owner_id = (select auth.uid()));
 
 -- Use the name only for display. Access is always based on the user ID.
@@ -141,6 +223,9 @@ declare
     next_version integer;
 begin
     if account is null then raise exception 'Sign in first'; end if;
+    if auth.jwt() ->> 'client_id' is not null then
+        raise exception 'Only a direct user session can replace answers' using errcode = '42501';
+    end if;
     if p_model is null or p_model !~ '[^[:space:]]' then raise exception 'Model required'; end if;
     if p_answer is null or p_answer !~ '[^[:space:]]' then raise exception 'Answer required'; end if;
 
@@ -202,6 +287,9 @@ declare
     saved public.responses%rowtype;
 begin
     if account is null then raise exception 'Sign in first'; end if;
+    if not public.mystilltrue_can_access() then
+        raise exception 'Unauthorized client' using errcode = '42501';
+    end if;
     insert into public.responses(owner_id, question, tags, request_key)
     values (account, p_question, p_tags, nullif(p_key, ''))
     on conflict (owner_id, request_key) do nothing returning * into saved;
