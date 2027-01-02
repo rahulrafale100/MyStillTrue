@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270" fill="none">
+  <defs>
+    <linearGradient id="cover" x2=".7" y2="1">
+      <stop stop-color="#ffdaea"/><stop offset="1" stop-color="#e78ab4"/>
+    </linearGradient>
+    <linearGradient id="shield" x2=".85" y2=".9">
+      <stop stop-color="#fff7fa"/><stop offset="1" stop-color="#ffc3de"/>
+    </linearGradient>
+    <g id="book" stroke="#642042" stroke-width="2" stroke-linejoin="round">
+      <path fill="#b43c75" d="M65 101Q52 109 61 130L204 202Q210 206 218 202L344 139V110Z"/>
+      <path fill="#fff2f6" d="M205 168L338 105Q331 119 339 134L211 197Q199 190 205 168Z"/>
+      <path stroke="#edb2cb" stroke-width="1.4" d="M213 181L334 121M214 189L335 129"/>
+      <path fill="currentColor" d="M213 173Q204 179 211 203L64 130Q53 126 57 109Q58 101 65 98Z"/>
+      <path fill="url(#cover)" d="M65 98L194 36Q199 33 206 36L345 105Q351 108 345 112L215 175Z"/>
+      <path stroke="#fff2f6" d="M72 98L214 169L337 109M84 111L80 132M93 115L89 136M185 161L181 181M194 165L190 185"/>
+    </g>
+    <path id="star" d="M0 -16Q2 -2 12 0Q2 2 0 16Q-2 2 -12 0Q-2 -2 0 -16" fill="#ffdae9"/>
+  </defs>
+  <ellipse cx="200" cy="215" rx="142" ry="26" fill="#45132e" opacity=".28"/>
+  <use href="#book" color="#bd477f" transform="translate(17 76) scale(.87)"/>
+  <use href="#book" color="#e986b2" transform="translate(31 36) scale(.87)"/>
+  <path d="M263 176L286 165Q290 167 290 174V214L278 209L268 224V186Q268 179 263 176Z" fill="#a02d62" stroke="#662244" stroke-width="2"/>
+  <path d="M153 46Q177 45 202 27Q226 45 252 46V83Q252 127 202 146Q153 127 153 83Z" fill="#ab376c" stroke="#652040" stroke-width="2.5"/>
+  <path d="M159 41Q183 40 208 22Q232 40 258 41V78Q258 122 208 141Q159 122 159 78Z" fill="url(#shield)" stroke="#652040" stroke-width="2.5"/>
+  <path d="M168 50Q188 48 208 34Q228 48 249 50V78Q249 115 208 131Q168 115 168 78Z" stroke="#e491b9" stroke-width="2"/>
+  <path d="M186 79L201 94L232 62" stroke="#882951" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+  <use href="#star" x="94" y="68"/><use href="#star" x="311" y="66"/>
+  <use href="#star" transform="translate(332 48) scale(.47)"/><use href="#star" transform="translate(51 171) scale(.6)"/>
+  <circle cx="119" cy="41" r="3" fill="#ffc2de"/><circle cx="345" cy="158" r="3" fill="#ffc2de"/>
+</svg>

@@ -1,0 +1,95 @@
+:root {
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  color: #25242b;
+  --deep: #74264e;
+  --brand: #a72b63;
+  --line: #dfdbe0;
+  --muted: #716b75;
+}
+* { box-sizing: border-box }
+body, h1, h2, p { margin: 0 }
+main { display: grid; grid-template-columns: 46% 1fr; min-height: 100dvh }
+aside, section { display: grid; place-items: center; padding: 56px 36px }
+aside {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  background: linear-gradient(135deg, #61203f, var(--deep) 44%, #922f60);
+  padding-block: 108px 72px;
+}
+aside::before, aside::after {
+  content: ''; position: absolute; z-index: -1;
+  border-radius: 50%; width: 36vw; aspect-ratio: 1;
+  border: 1px solid #ffd3e824;
+  box-shadow: 0 0 0 40px #ffd3e80a, 0 0 0 84px #ffd3e808, 0 0 0 132px #ffd3e806;
+}
+aside::before { top: -23vw; right: -19vw }
+aside::after { bottom: -25vw; left: -17vw }
+.brand {
+  position: absolute; top: 40px; left: 3.4vw;
+  display: flex; gap: 11px; align-items: center;
+  font-size: 23px; font-weight: 760; letter-spacing: -.8px;
+}
+.brand span {
+  width: 40px; height: 40px; display: grid; place-items: center;
+  background: #ffdfed; color: var(--deep); border-radius: 12px;
+}
+.brand svg { width: 26px; height: 26px }
+.intro { text-align: center }
+.intro img { width: min(100%, 380px, 45vh); margin-bottom: 22px }
+h2 { font-size: clamp(36px, 3.65vw, 64px); letter-spacing: -.05em; line-height: 1.1; font-weight: 710 }
+em { color: #ffbeda; font-style: normal }
+.intro p { max-width: 400px; color: #f8dfeb; margin: 21px auto 0; font-size: 17px; line-height: 1.65; text-wrap: balance }
+.panel { width: min(100%, 396px); overflow-wrap: anywhere }
+h1 { font-size: 36px; letter-spacing: -.045em; font-weight: 730 }
+.panel > p { margin: 9px 0 32px; color: var(--muted); line-height: 1.55 }
+button, input { font: inherit; background: none; border: none; padding: 0; color: inherit }
+button {
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  gap: 10px; color: var(--brand); font-size: 13px; font-weight: 620;
+}
+button:hover { color: var(--deep) }
+button:disabled { cursor: wait; opacity: .65 }
+button:focus-visible { outline: 3px solid #d972a4; outline-offset: 3px }
+.google, .primary, .field {
+  width: 100%; height: 51px; border-radius: 10px;
+  border: 1px solid var(--line); font-size: 15px; color: #29252b;
+}
+.google:hover { background: #fcf3f7 }
+.primary { background: var(--deep); color: white; border: none; margin-top: 5px }
+.primary:hover { background: #8b2b57; color: white }
+.divider { display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: 13px; margin: 27px 0 }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: #e9e5e8 }
+form { display: grid; gap: 21px }
+label { font-size: 14px; font-weight: 610; display: block }
+.row { display: flex; justify-content: space-between; align-items: center }
+.field { margin-top: 9px; display: flex; align-items: center; padding-left: 15px; gap: 11px; color: #827a84 }
+.field:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px #f9e1ec }
+.field svg, .primary svg { width: 18px; height: 18px; flex: none }
+.field button { height: 100%; width: 48px; color: inherit; flex: none }
+.field button:hover { color: var(--brand) }
+input { flex: 1; min-width: 0; height: 100%; outline: none; color: #25242b; border-radius: inherit }
+input::placeholder { color: #89838d }
+.panel [role=alert] { font-size: 14px; color: #a32648; line-height: 1.5 }
+@media (max-width: 760px) {
+  main { display: flex; flex-direction: column }
+  aside { padding: 23px; background: #fbf5f8; color: var(--deep) }
+  .intro, aside::before, aside::after { display: none }
+  .brand { position: static; font-size: 21px }
+  .brand span { background: var(--deep); color: #ffd7e8; width: 36px; height: 36px }
+  section { flex: 1; padding: 42px 24px 70px }
+  h1 { font-size: 31px }
+  input { font-size: 16px }
+}
+.switch { margin-top: 24px; font-size: 14px; color: var(--muted); text-align: center }
+.switch a { font-weight: 650; color: var(--brand); text-decoration: none }
+.switch a:hover { text-decoration: underline }
+form small { font-size: 13px; line-height: 1.5; color: var(--muted); margin-bottom: -8px }
+.mail-icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 20px; border-radius: 15px; color: var(--deep); background: #f9e1ec }
+@media (max-height: 850px) {
+  section { padding-block: 30px }
+  form { gap: 16px }
+  .divider { margin-block: 21px }
+  .panel > p { margin-bottom: 24px }
+}

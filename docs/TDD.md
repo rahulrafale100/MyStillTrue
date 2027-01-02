@@ -1,8 +1,8 @@
 # MyStillTrue — Technical Design Document
 
-**Version 1.1 · Draft amendment to approved v1.0 · Update and delete saved responses**
+**Version 1.2 · Draft amendment to approved v1.0 · Direct Supabase access, ad hoc checks and answer history**
 
-**Confirmed decision** — Keep all versions until the response is deleted. Display only the latest two and require a model name for every version.
+**Confirmed decisions** — React uses Supabase JS and PostgreSQL RPCs directly. The browser calls the worker only for ad hoc checks. Keep all answer versions until deletion, display only the latest two and require a model name for every version.
 
 I’m using [PRD v1.2 draft](PRD.md) as the requirements baseline. I’ll record feasibility test results alongside the design decisions they affect.
 
@@ -12,7 +12,9 @@ I’m using [PRD v1.2 draft](PRD.md) as the requirements baseline. I’ll record
 
 I’m building MyStillTrue for multiple users from Release 1. Each user signs in to a private library and authorizes their own chatbot connections. Shared libraries remain outside Release 1.
 
-I’ll build a modular Python application with two entry points for users and a background worker. The web app and the Model Context Protocol (MCP) server call the same library functions. The worker runs separately using the same codebase and database. I can save and search answers even when an official source is slow or unavailable.
+The React app signs in through Supabase Auth and uses `@supabase/supabase-js` for reads and PostgreSQL function calls (RPCs). The Model Context Protocol (MCP) server uses the shared Python library to access the same database. PostgreSQL enforces common ownership, validation and transaction rules for both paths.
+
+The worker runs scheduled checks independently. The browser contacts its HTTP interface only when I explicitly request an immediate check. I can still save and search while the worker is unavailable.
 
 This keeps the six-week build manageable. The main trade-off is that interactive requests and background checks share database capacity. I’ll limit concurrent checks and measure search latency while monitoring runs.
 
@@ -20,26 +22,49 @@ This keeps the six-week build manageable. The main trade-off is that interactive
 
 ```mermaid
 flowchart TD
-    Web["Web app"] --> API["Web API"]
-    Chat["Authorized chatbot"] --> MCP["MCP server"]
-    API --> Auth["Verify identity and permissions"]
-    MCP --> Auth
-    Auth --> Library["Private library for the authorized account"]
-    Library --> DB[("PostgreSQL")]
-    Timer["Scheduler"] --> Worker["Background worker with response owner context"]
-    Worker <--> DB
+    Web["React + TypeScript"] -->|Google sign-in| Auth["Supabase Auth"]
+    Web <-->|Supabase JS with user session| Data["Supabase Data API"]
+    Chat["Authorized chatbot"] --> MCP["Python MCP server"]
+    MCP --> Shared["Shared Python library"]
+    Shared <-->|User or worker credentials| Data
+    Data <--> DB["PostgreSQL views, RLS and RPCs"]
+    Web -->|Ad hoc check only| Trigger["Worker trigger API"]
+    Trigger -->|Authenticated invocation| Worker["Private worker"]
+    Timer["Cloud Scheduler"] -->|Scheduled invocation| Worker
+    Worker <--> Shared
+
     Worker --> Sources["Official documentation and release notes"]
     Worker --> Model["Language model when needed"]
     Worker --> Delivery["Email and web push"]
-    DB -->|In-app updates| Library
 ```
 
 1. **Save and retrieve.** I can paste a Q&A in the browser or explicitly save one exchange through MCP. Both paths check ownership and store the original text, code blocks and available provenance. I’ll start with PostgreSQL text search and tags. Saving requires no model call.
-2. **Schedule checks.** Each response starts with both monitors off. The scheduler identifies due responses using their daily, weekly or monthly settings. The worker checks which monitors are still enabled before processing.
+2. **Start checks.** An explicit “Check now” action requests an ad hoc run. Both monitors start off. For recurring checks, the worker identifies due responses using their daily, weekly or monthly settings. The worker checks which monitors are still enabled before processing.
 3. **Evaluate evidence.** Answer Validation compares individual claims with dated evidence for the relevant product and version. Topic Tracking compares new release entries with each topic I select, starting when tracking becomes active for that topic. I’ll reuse unchanged public evidence, compare structured values directly and use a language model for extraction or ambiguous wording when needed.
 4. **Record and deliver.** The worker loads the response owner and checks that account’s current preferences and destinations before delivery. One transaction records each verified change, the in-app update and pending deliveries. A unique key per owner, change, channel and destination lets retries skip completed deliveries. If a source fails, the worker preserves the last successful result, records the failed attempt and retries without issuing a change alert.
 
-### 1.3 First design checks
+### 1.3 Target project structure
+
+```text
+Codebase/
+├── MCP/                  # Chatbot tools, OAuth and MCP transport
+├── Frontend/             # React, TypeScript, Vite and Supabase JS
+├── Backend/
+│   └── api.py            # HTTP entry point for ad hoc worker triggers
+├── Worker/
+│   ├── worker.py         # Scheduled and ad hoc run orchestration
+│   ├── validator.py      # Answer Validation
+│   ├── tracker.py        # Topic Tracking
+│   └── notifier.py       # In-app updates, email and web push
+├── Shared/
+│   ├── database.py       # Python Supabase clients and session handling
+│   └── library.py        # Python access to shared library operations
+└── sql/                  # Schema, migrations, policies, views and RPCs
+```
+
+This is the target layout. I propose using `Backend/api.py` for the worker’s trigger handler and separating tracking into `tracker.py`. The existing browser routes in `MCP/mcp_server.py` are legacy routes. React will use Supabase directly for library operations. MCP links should open the React route `/responses/{id}` on the configured web origin.
+
+### 1.4 First design checks
 
 | Question | How I’ll test it |
 | --- | --- |
@@ -47,7 +72,7 @@ flowchart TD
 | Can the two monitors distinguish a correction from a new capability? | Replay an optional feature announcement followed by a change to an existing requirement. Check that only the second event changes the affected claim and includes a linked correction. |
 | Can delivery recover from a failure? | Repeat a check after one channel fails. Verify that successful channels receive no duplicates and measure delivery against the PRD’s five-minute target. |
 
-### 1.4 Account isolation
+### 1.5 Account isolation
 
 - **Identity.** I’ll derive the account from a verified web session or an authorized MCP connection. A user ID supplied in a request cannot select another library. Revoking a chatbot connection ends that connection’s access.
 - **Private data.** Every response, claim, finding, schedule and notification belongs to one account. Searches and direct lookups enforce ownership. Only public source content can be reused across accounts.
@@ -63,15 +88,18 @@ I’ll use Google Cloud Run for compute and Supabase for PostgreSQL and authenti
 
 | Layer | Choice and rationale |
 | --- | --- |
-| Web app | React and TypeScript, built with [Vite](https://vite.dev/guide/static-deploy). I’ll serve the compiled files from [FastAPI](https://fastapi.tiangolo.com/tutorial/static-files/) so the browser and API share one origin and deployment. |
-| Backend and chatbot | Python, FastAPI and Pydantic for API requests and responses. I’ll mount the [official MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) at `/mcp` using Streamable HTTP. Both interfaces call the same ownership checks. |
+| Web app | React and TypeScript built with [Vite](https://vite.dev/guide/static-deploy). Serve the static build with fallback to the React entry point for response links. Use Supabase JS for authentication, queries and RPCs. |
+| Chatbot | Python and FastMCP at `/mcp`, with OAuth for connected clients. |
+| Worker trigger | Python, FastAPI and Pydantic for authenticated on-demand requests. |
 | Accounts and storage | Start with [Google sign-in through Supabase Auth](https://supabase.com/docs/guides/auth/social-sign-in/auth-google). Use PostgreSQL full-text search and [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) with the authenticated user’s identity for library access. The worker gets separate, limited permissions. |
 | AI and evidence | Use Python for version and value comparisons. Test [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) for claim extraction and ambiguous text. Validate structured output with Pydantic and check each cited passage against the retrieved source before issuing a correction. |
 | Notifications | Store in-app updates in PostgreSQL. Use [Resend](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain) with a verified sender domain for email to other users and [Firebase Cloud Messaging](https://firebase.google.com/docs/cloud-messaging/web/get-started) for web push on supported browsers. |
 
 ### 2.3 Deployment and cost checks
 
-I’ll deploy two Cloud Run services from the same Python codebase with [zero minimum instances](https://docs.cloud.google.com/run/docs/configuring/min-instances). The public service handles the web app, API and MCP. A private worker receives [authenticated Cloud Scheduler requests](https://docs.cloud.google.com/run/docs/triggering/using-scheduler) every minute. It claims a limited batch of due work, processes pending deliveries and records outcomes before returning. Each response keeps its own daily, weekly or monthly schedule. I’ll measure idle invocation costs and test immediate alerts and daily email delivery against their separate timing targets in Section 6.
+I’ll retain two Cloud Run services with [zero minimum instances](https://docs.cloud.google.com/run/docs/configuring/min-instances). The public service serves the Vite build, MCP and OAuth routes, and the worker’s ad hoc trigger endpoint. The trigger handler verifies the user session and access to the response before invoking the private worker with a service identity. Cloud Scheduler invokes the private worker separately. Browser sessions cannot invoke scheduler or delivery operations.
+
+I’ll measure idle invocation costs and test immediate alerts and daily email delivery against the timing targets in Section 6.
 
 I’ll use public or synthetic examples on the free AI tier. Before processing private material, I’ll verify the applicable [data-use terms](https://ai.google.dev/gemini-api/terms) and use a suitable paid service with minimal excerpts. The [Google Cloud trial credit](https://docs.cloud.google.com/free/docs/free-cloud-features) excludes Gemini API charges in AI Studio.
 
@@ -79,9 +107,9 @@ I’ll use public or synthetic examples on the free AI tier. Before processing p
 
 ### 2.4 AI workflow orchestration
 
-I’ll run LangGraph inside the Python worker on Cloud Run. Python handles authentication, responses, MCP requests, scheduling, database writes for findings and notification delivery. Saving and searching stay independent of the AI workflow.
+I’ll run LangGraph inside the Python worker on Cloud Run. Python handles MCP requests, ad hoc trigger verification, scheduling, writes for findings and notification delivery. Saving and searching stay independent of the AI workflow.
 
-For each due response, the worker starts only the enabled branches.
+For each scheduled or ad hoc run, the worker starts only the enabled branches.
 
 - **Answer Validation** — Extract or reuse claims, retrieve dated evidence and compare structured values in Python. Use the model when the meaning is ambiguous. Require a source-backed explanation before marking a claim Outdated or Contradicted. If evidence is insufficient or conflicting, return Unverified.
 - **Topic Tracking** — Compare new release entries with each actively tracked topic. Return relevant developments separately, even when every saved claim remains valid.
@@ -141,7 +169,7 @@ For example, if I select LangGraph and Gemini but leave Python unselected, only 
 
 ### 3.3 Access rules
 
-I’ll verify the web session or MCP grant before resolving the owner. The browser cannot choose an owner ID. I’ll apply [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) to user-facing tables and use [composite foreign keys](https://www.postgresql.org/docs/current/ddl-constraints.html) that include the owner ID to prevent cross-account links. Claims and response topics linked to findings must belong to the same response as their check run.
+The browser receives only the Supabase URL and publishable key as Supabase configuration. Supabase Auth provides the signed-in session. Database policies and RPCs derive the owner from `auth.uid()` and check the permissions of any MCP grant. Privileged functions must check ownership and allowed actions explicitly. Worker credentials stay on the server. The browser cannot choose an owner ID. I’ll apply [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) to user-facing tables and use [composite foreign keys](https://www.postgresql.org/docs/current/ddl-constraints.html) that include the owner ID to prevent cross-account links. Claims and response topics linked to findings must belong to the same response as their check run.
 
 Only the worker can write verification results and delivery outcomes. I’ll keep worker credentials and LangGraph checkpoints outside browser access. I’ll test that two users following the same source cannot access each other’s responses, findings or delivery destinations.
 
@@ -159,22 +187,25 @@ Index only the current Q&A. Cancel pending corrections for superseded text, then
 
 **Delete.** Show the question, the scope of deletion and a confirmation action. After confirming ownership and the expected version, remove the response, all its versions, claims, private findings, citations, topic links, runs, checkpoints and queued deliveries. Keep shared public sources and account-level preferences. A worker finding a missing response must exit without writing results or sending alerts.
 
-## 4. Web API and MCP integration
+## 4. Supabase, MCP and worker integration
 
-### 4.1 Shared operations
+### 4.1 Library operations
 
-I’ll expose four [MCP tools](https://modelcontextprotocol.io/specification/latest/server/tools) at `/mcp`. They call the same Python functions as the web API. I can use the web app without connecting a chatbot.
+The frontend uses `supabase.from(...)` to query permitted views and tables and `supabase.rpc(...)` for database functions. The Python MCP tools use `Shared/library.py`. The following mapping distinguishes existing SQL objects in `sql/001_responses.sql` from planned work.
 
-| Action | Web API | MCP tool | Result |
+| Action | React through Supabase JS | MCP tool | Availability |
 | --- | --- | --- | --- |
-| Save one exchange | `POST /api/v1/responses` | `save_response` | Require the exact question, answer and model name. Accept optional tags and available source details. Return the response ID, link and save time. Both monitors start off. |
-| Find a response | `GET /api/v1/responses` | `search_responses` | Search by text or tag. Return a page of matching IDs, full current answers and links from my library. |
-| Check status | `GET /api/v1/responses/{id}/status` | `get_response_status` | Return monitor settings, topic selections, the last check time, claim statuses, linked corrections and topic updates. A lookup reads stored results without running a new check. |
-| Configure monitoring | `PATCH /api/v1/responses/{id}` | `configure_monitoring` | Change validation, topic tracking, frequency or selected topics. Return the response ID, saved settings and next scheduled check, if any. |
+| Save a Q&A | Call `save_response` with exact text, model, optional tags and source, and a request key. | `save_response` | Existing |
+| Search | Call `search_responses` with text, tag and page. Return current answers only. | `search_responses` | Existing |
+| Open a response | Query `response_details` by response ID for the current and previous versions. | Open the web link | Existing view |
+| Replace an answer | Preview, then call `replace_response_answer` with the expected version, answer, model and source. | Web only | Existing |
+| Delete a response | Confirm the question and all-version deletion, then call an owner-only RPC with the expected version. | Web only | Planned |
+| Edit tags | Update tags through an owner-scoped RPC. | Web only | Planned |
+| Review status | Read `current_responses` and the stored findings, citations, topics and check times. | `get_response_status` | Current view and initial status exist. Findings are planned. |
+| Configure monitoring | Use a transactional RPC for switches, frequency and selected topics. | `configure_monitoring` | Planned |
+| Review updates and manage settings | Read notifications and manage the account’s preferences and delivery destinations through Supabase. | Web only | Planned |
 
-In the web app, `GET /api/v1/responses/{id}` opens the current Q&A and offers the previous version for comparison when available. PATCH changes tags or monitoring settings without changing answer text.
-
-I propose starting with two owner-only web actions. `PUT /api/v1/responses/{id}/answer` replaces the answer after preview. `DELETE /api/v1/responses/{id}` removes the entire response after confirmation. Both require the expected current version. On conflict, reload the latest record before confirming again. The four MCP tools continue to use the current version. A chatbot can return the response link so I can review and confirm changes in the web app.
+For a stale replacement or deletion, reload the latest record and ask the owner to review and confirm again. Reading status never starts a check. Saving settings or replacing an answer records any required follow-up work in the database for the worker to pick up.
 
 ### 4.2 Authorization and failure handling
 
@@ -193,6 +224,12 @@ I can configure a new or existing response in one instruction, for example, “S
 3. The server validates the full change before applying it. If a topic is ambiguous or the first schedule is missing, the chatbot asks for the missing detail. Existing settings stay intact. A retry with the same request key must not restart tracking or reset the release baseline.
 
 If saving succeeds but configuration fails, the chatbot reports the saved response link and the failed change. It retries only the configuration after the problem is resolved. After a timeout it checks the stored settings before reporting whether monitoring is active.
+
+### 4.4 Ad hoc checks
+
+“Check now” is the only browser operation that calls the worker. The proposed request includes the Supabase access token as a bearer token, a response ID, the requested checks and a request key. The handler verifies the session, derives the owner and checks access before accepting work. Missing and inaccessible responses produce the same unavailable result.
+
+The worker rechecks ownership, current version, enabled monitors and topic selections before processing. Retrying the same request returns the existing run. A manual run leaves the recurring schedule unchanged. The app reads progress and results through Supabase. If the trigger fails, the app reports the failure and keeps the last successful findings visible.
 
 ## 5. Answer Validation and Topic Tracking
 
@@ -239,7 +276,7 @@ Suppose I save “The service supports Python 3.11” and follow runtime support
 
 ### 6.1 When checks run
 
-I’ll use one Cloud Scheduler job to wake the private worker every minute. The worker looks for due responses and pending deliveries. Each response keeps its own daily, weekly or monthly schedule, shared by the monitors I enable.
+I’ll use one Cloud Scheduler job to wake the private worker every minute. The worker looks for due responses, queued initial checks, revalidations and pending deliveries. Ad hoc requests can start a run between scheduler invocations using the same processing and delivery rules. Each response keeps its own daily, weekly or monthly schedule, shared by the monitors I enable.
 
 I’ll run the first validation when I enable it and record a baseline for each newly tracked topic without sending historical alerts. I’ll use the activation time in the account’s time zone for subsequent checks and store the next due time in UTC. A monthly schedule anchored on the 31st runs on the last day of shorter months and returns to the 31st when available.
 
@@ -275,6 +312,8 @@ I’ll run automated tests against fixed examples on every change. Before releas
 
 | Area | What I’ll verify |
 | --- | --- |
+| Direct browser access | Sign in with Google and exercise library operations through Supabase JS while the worker is unavailable. Verify that opening a response link loads React and that ordinary reads and writes make no worker requests. |
+| Ad hoc checks | Reject expired sessions and another owner’s response. Retry a request and verify one run, unchanged scheduling and results visible through Supabase. Verify that browser credentials cannot invoke scheduled jobs. |
 | Library and MCP | Save a multi-turn example’s selected Q&A through chat and manual import. Compare the original text and code blocks, retry a save, find the response, change monitoring and check status. |
 | Answer updates | Save A, replace it with B, retry B and then save C. Confirm that C alone is searchable, B remains available for comparison and A remains stored but hidden from the UI. Reject stale edits and late validation results for B. |
 | Deletion | Cancel once, then confirm deletion with a check and a digest pending. Verify that search, direct access, MCP and retries expose no deleted data. Confirm that a second user’s response of the same public source is unaffected. |
