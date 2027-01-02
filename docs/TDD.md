@@ -191,7 +191,7 @@ Index only the current Q&A. Cancel pending corrections for superseded text, then
 
 ### 4.1 Library operations
 
-The frontend uses `supabase.from(...)` to query permitted views and tables and `supabase.rpc(...)` for database functions. The Python MCP tools use `Shared/library.py`. The following mapping distinguishes existing SQL objects in `sql/001_responses.sql` from planned work.
+The frontend uses `supabase.from(...)` to query permitted views and tables and `supabase.rpc(...)` for database functions. The Python MCP tools use `Shared/library.py`. The following mapping distinguishes existing SQL objects in migrations 001 and 002 from planned work.
 
 | Action | React through Supabase JS | MCP tool | Availability |
 | --- | --- | --- | --- |
@@ -199,7 +199,7 @@ The frontend uses `supabase.from(...)` to query permitted views and tables and `
 | Search | Call `search_responses` with text, tag and page. Return current answers only. | `search_responses` | Existing |
 | Open a response | Query `response_details` by response ID for the current and previous versions. | Open the web link | Existing view |
 | Replace an answer | Preview, then call `replace_response_answer` with the expected version, answer, model and source. | Web only | Existing |
-| Delete a response | Confirm the question and all-version deletion, then call an owner-only RPC with the expected version. | Web only | Planned |
+| Delete a response | Confirm the question and all-version deletion, then call `delete_response` with the expected version. | Web only | Migration 002 removes responses and versions. Worker cleanup is planned. |
 | Edit tags | Update tags through an owner-scoped RPC. | Web only | Planned |
 | Review status | Read `current_responses` and the stored findings, citations, topics and check times. | `get_response_status` | Current view and initial status exist. Findings are planned. |
 | Configure monitoring | Use a transactional RPC for switches, frequency and selected topics. | `configure_monitoring` | Planned |

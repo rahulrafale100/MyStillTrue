@@ -8,7 +8,8 @@
 }
 * { box-sizing: border-box }
 body, h1, h2, p { margin: 0 }
-main { display: grid; grid-template-columns: 46% 1fr; min-height: 100dvh }
+.auth {
+& { display: grid; grid-template-columns: 46% 1fr; min-height: 100dvh }
 aside, section { display: grid; place-items: center; padding: 56px 36px }
 aside {
   position: relative;
@@ -73,7 +74,7 @@ input { flex: 1; min-width: 0; height: 100%; outline: none; color: #25242b; bord
 input::placeholder { color: #89838d }
 .panel [role=alert] { font-size: 14px; color: #a32648; line-height: 1.5 }
 @media (max-width: 760px) {
-  main { display: flex; flex-direction: column }
+  & { display: flex; flex-direction: column }
   aside { padding: 23px; background: #fbf5f8; color: var(--deep) }
   .intro, aside::before, aside::after { display: none }
   .brand { position: static; font-size: 21px }
@@ -92,4 +93,5 @@ form small { font-size: 13px; line-height: 1.5; color: var(--muted); margin-bott
   form { gap: 16px }
   .divider { margin-block: 21px }
   .panel > p { margin-bottom: 24px }
+}
 }

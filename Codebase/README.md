@@ -11,7 +11,7 @@ All local clients that run this server under the same macOS account share that s
 ## One-time setup
 
 1. From the MyStillTrue folder, run `uv sync --inexact` if needed.
-2. For a new database, run [001_responses.sql](sql/001_responses.sql) in Supabase SQL Editor.
+2. For a new database, run [001_responses.sql](sql/001_responses.sql) followed by [002_delete_response.sql](sql/002_delete_response.sql) in Supabase SQL Editor. Existing installations on 001 need only 002 for deletion.
 3. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the project root `.env`.
 
 ## Sign in with Google
@@ -54,7 +54,7 @@ Reuse a request key only to retry the exact same save. To check status, pass the
 - `MCP/mcp_server.py` accepts the tool inputs and gets the signed-in session.
 - `Shared/library.py` validates inputs and calls Supabase for MCP tools and browser routes.
 - `Shared/database.py` creates the Supabase client with the publishable key. The sign-in helper verifies the saved user session and adds its access token.
-- `Frontend/`, `Backend/` and `Worker/` are reserved for the dashboard, API and background checks.
+- `Frontend/` contains the React dashboard and Knowledge Library. They use Supabase JS directly.
 - `sql/001_responses.sql` uses the signed-in user ID and saves the question and first answer together. Search returns
   the owner's latest answers, ten per page, with no text cut off.
 
@@ -224,4 +224,12 @@ After previewing an edit, send an authenticated PUT to `/api/v1/responses/{id}/a
 
 To check history, save A, then replace it with B and C. Expect three rows for that response ID in response_versions. GET `/api/v1/responses/{id}` should show C as the answer and B in previous_version. Search covers only C. The HTML prototype is separate from this API.
 
-Deletion and monitoring are still pending.
+## Knowledge Library
+
+From `Codebase/Frontend`, run `npm ci` and `npm run dev -- --host 127.0.0.1`. Sign in and choose Knowledge library. Select a tag to filter the table or select a question to open its response. The frontend host must serve the React entry point for `/library` and `/responses/{id}`.
+
+**Update answer** opens a draft. Preview it and save a new version using `replace_response_answer`. **Delete response** requires confirmation of the question and removal of every version. The `delete_response` RPC in migration 002 locks the same row as replacement and checks ownership and version. Both operations require a direct user session. A conflict requires reviewing the latest version again.
+
+Run [library.sql](sql/tests/library.sql) only on a disposable test database after both migrations. It creates temporary test accounts within a transaction and rolls back.
+
+Monitoring and delivery are pending. When adding those tables, include cleanup of private findings, jobs and pending alerts in the deletion transaction.
